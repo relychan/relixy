@@ -1,15 +1,20 @@
 #!/bin/bash
-
-# NOTE: run this script at the root project folder or with make:
+# Run unit tests and DDN integration tests against services in Docker Compose.
+# The script can be called from any directory, or with make:
 # make test-ddn
-trap "cd tests/ddn && docker compose down --remove-orphans -v" EXIT
+set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-pushd tests/ddn \
-    && docker compose up -d --build plugin \
-    && popd
+cleanup() {
+    (cd "$ROOT_DIR/tests/ddn" && docker compose down --remove-orphans -v)
+}
+
+trap cleanup EXIT
+
+(cd "$ROOT_DIR/tests/ddn" && docker compose up -d --build plugin)
 
 export DDN_ENGINE_HOST=http://localhost:3280
 export GRAPHQL_SERVER_URL=http://localhost:3280/graphql
 
-make test
+make -C "$ROOT_DIR" test
