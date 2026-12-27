@@ -17,6 +17,7 @@ package config
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -28,6 +29,8 @@ import (
 var (
 	ErrDefinitionIncludeRequired    = errors.New("require at least 1 included definition")
 	ErrAllowOnlyOneRelyAuthResource = errors.New("allow only one RelyAuth resource")
+	ErrDefinitionURLUnsupported     = errors.New("definition paths must be local files, got a URL")
+	ErrDuplicatedBasePath           = errors.New("OpenAPI resources must have unique base paths")
 )
 
 // RelyMetadata represents the evaluated rely metadata object.
@@ -43,6 +46,8 @@ func LoadMetadata(
 ) (*RelyMetadata, error) {
 	result := &RelyMetadata{}
 	includes := []string{}
+	// Include patterns may overlap. Each file must be loaded once.
+	included := map[string]bool{}
 
 	for _, include := range definition.Include {
 		matches, err := filepath.Glob(include)
@@ -67,6 +72,11 @@ func LoadMetadata(
 				}
 			}
 
+			if included[match] {
+				continue
+			}
+
+			included[match] = true
 			includes = append(includes, match)
 		}
 	}
@@ -99,7 +109,36 @@ func LoadMetadata(
 		}
 	}
 
+	err := validateBasePaths(result.openapiResources)
+	if err != nil {
+		return nil, err
+	}
+
 	return result, nil
+}
+
+// validateBasePaths checks that every resource has its own base path. Otherwise a resource would hide another.
+func validateBasePaths(resources []*schema.RelyOpenAPIResource) error {
+	names := make(map[string]string, len(resources))
+
+	for _, resource := range resources {
+		basePath := schema.NormalizeBasePath(resource.Definition.Settings)
+
+		name, exists := names[basePath]
+		if exists {
+			return fmt.Errorf(
+				"%w: %q is used by %q and %q",
+				ErrDuplicatedBasePath,
+				basePath+"/",
+				name,
+				resource.Metadata.Name,
+			)
+		}
+
+		names[basePath] = resource.Metadata.Name
+	}
+
+	return nil
 }
 
 // GetOpenAPIResources returns OpenAPI resources.

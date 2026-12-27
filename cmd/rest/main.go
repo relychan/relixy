@@ -20,6 +20,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/hasura/gotel"
 	"github.com/relychan/gohttps"
@@ -36,8 +37,8 @@ func main() {
 }
 
 func startServer() error {
-	// Handle SIGINT (CTRL+C) gracefully.
-	ctx, stop := signal.NotifyContext(context.TODO(), os.Interrupt)
+	// Handle SIGINT (CTRL+C) and SIGTERM (sent by Docker and Kubernetes) gracefully.
+	ctx, stop := signal.NotifyContext(context.TODO(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	envVars, logger, err := config.LoadServerConfig(ctx, "rely-rest")

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -356,6 +358,50 @@ func TestRESTHandler_GetAlbums(t *testing.T) {
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	require.NoError(t, err)
 	require.True(t, len(result) > 0)
+}
+
+func TestSetupRouter_basePathWithoutLeadingSlash(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+
+	require.NoError(t, os.WriteFile(
+		configPath,
+		[]byte("definition:\n  include: [openapi.yaml]\n"),
+		0o600,
+	))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "openapi.yaml"), fmt.Appendf(nil, `version: v1
+kind: OpenAPI
+metadata:
+  name: test
+definition:
+  settings:
+    basePath: api
+  spec:
+    openapi: 3.1.0
+    info: {title: test, version: "1"}
+    servers: [{url: %q}]
+    paths:
+      /x:
+        get:
+          responses:
+            "204": {description: ok}
+`, upstream.URL), 0o600))
+
+	server, shutdown := initTestServer(t, configPath)
+	defer func() {
+		server.Close()
+		shutdown()
+	}()
+
+	resp, err := http.Get(server.URL + "/api/x")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
 }
 
 func initTestServer(t *testing.T, configPath string) (*httptest.Server, func()) {
