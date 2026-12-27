@@ -74,6 +74,8 @@ func downloadRemoteSchemas() ([]*jsonschema.Schema, error) {
 	fileURLs := []string{
 		"https://raw.githubusercontent.com/relychan/rely-auth/refs/heads/main/jsonschema/auth.schema.json",
 		"https://raw.githubusercontent.com/relychan/openapitools/refs/heads/main/jsonschema/openapitools.schema.json",
+		// Keep goenvconf last so that its definitions take precedence over copies bundled in the other schemas.
+		"https://raw.githubusercontent.com/hasura/goenvconf/refs/heads/main/jsonschema/goenvconf.schema.json",
 	}
 
 	results := make([]*jsonschema.Schema, 0, len(fileURLs))
@@ -101,7 +103,7 @@ func downloadRemoteSchemas() ([]*jsonschema.Schema, error) {
 
 		err = json.NewDecoder(rawResp.Body).Decode(jsonSchema)
 		if err != nil {
-			return nil, fmt.Errorf("failed to decode gohttpc schema: %w", err)
+			return nil, fmt.Errorf("failed to decode %s schema: %w", fileURL, err)
 		}
 
 		results = append(results, jsonSchema)

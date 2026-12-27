@@ -70,7 +70,13 @@ func SetupRouter(
 		})
 	}
 
-	router := gohttps.NewRouter(conf.Server, ts.Logger)
+	router, err := gohttps.NewRouter(conf.Server, ts.Logger)
+	if err != nil {
+		shutdown()
+
+		return nil, nil, fmt.Errorf("failed to create router: %w", err)
+	}
+
 	router.Use(middleware.AllowContentType("application/json"))
 	router.Handle(
 		"/ddn/pre-route",

@@ -17,7 +17,9 @@ package config
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/relychan/goutils"
@@ -28,6 +30,10 @@ import (
 var (
 	ErrDefinitionIncludeRequired    = errors.New("require at least 1 included definition")
 	ErrAllowOnlyOneRelyAuthResource = errors.New("allow only one RelyAuth resource")
+	ErrDefinitionURLUnsupported     = errors.New("definition paths must be local files, got a URL")
+	ErrDefinitionIncludeNotFound    = errors.New("included definition matches no JSON or YAML file")
+	ErrAuthModesRequired            = errors.New("RelyAuth resource requires at least 1 auth mode")
+	ErrDuplicatedBasePath           = errors.New("OpenAPI resources must have unique base paths")
 )
 
 // RelyMetadata represents the evaluated rely metadata object.
@@ -42,37 +48,10 @@ func LoadMetadata(
 	definition RelyDefinitionFileConfig,
 ) (*RelyMetadata, error) {
 	result := &RelyMetadata{}
-	includes := []string{}
 
-	for _, include := range definition.Include {
-		matches, err := filepath.Glob(include)
-		if err != nil {
-			return nil, err
-		}
-
-	L:
-		for _, match := range matches {
-			if !isExtensionSupported(match) {
-				continue
-			}
-
-			for _, exclude := range definition.Exclude {
-				shouldExclude, err := filepath.Match(exclude, match)
-				if err != nil {
-					return nil, err
-				}
-
-				if shouldExclude {
-					continue L
-				}
-			}
-
-			includes = append(includes, match)
-		}
-	}
-
-	if len(includes) == 0 {
-		return nil, ErrDefinitionIncludeRequired
+	includes, err := findDefinitionFiles(definition)
+	if err != nil {
+		return nil, err
 	}
 
 	for _, include := range includes {
@@ -91,6 +70,10 @@ func LoadMetadata(
 					return nil, ErrAllowOnlyOneRelyAuthResource
 				}
 
+				if len(rs.Definition.Modes) == 0 {
+					return nil, fmt.Errorf("%w: %s", ErrAuthModesRequired, include)
+				}
+
 				result.authResource = rs
 			case *schema.RelyOpenAPIResource:
 				result.openapiResources = append(result.openapiResources, rs)
@@ -99,7 +82,91 @@ func LoadMetadata(
 		}
 	}
 
+	err = validateBasePaths(result.openapiResources)
+	if err != nil {
+		return nil, err
+	}
+
 	return result, nil
+}
+
+// findDefinitionFiles returns unique definition files that match the include patterns and are not excluded.
+func findDefinitionFiles(definition RelyDefinitionFileConfig) ([]string, error) {
+	results := []string{}
+	// Include patterns may overlap. Each file must be loaded once.
+	included := map[string]bool{}
+
+	for _, include := range definition.Include {
+		matches, err := filepath.Glob(include)
+		if err != nil {
+			return nil, err
+		}
+
+		// Fail instead of skipping, a missing auth definition would disable authentication.
+		// Files that are matched and then excluded are intentional.
+		if !slices.ContainsFunc(matches, isExtensionSupported) {
+			return nil, fmt.Errorf("%w: %s", ErrDefinitionIncludeNotFound, include)
+		}
+
+		for _, match := range matches {
+			if included[match] || !isExtensionSupported(match) {
+				continue
+			}
+
+			excluded, err := matchAnyPattern(definition.Exclude, match)
+			if err != nil {
+				return nil, err
+			}
+
+			if excluded {
+				continue
+			}
+
+			included[match] = true
+			results = append(results, match)
+		}
+	}
+
+	if len(results) == 0 {
+		return nil, ErrDefinitionIncludeRequired
+	}
+
+	return results, nil
+}
+
+func matchAnyPattern(patterns []string, name string) (bool, error) {
+	for _, pattern := range patterns {
+		matched, err := filepath.Match(pattern, name)
+		if err != nil || matched {
+			return matched, err
+		}
+	}
+
+	return false, nil
+}
+
+// validateBasePaths checks that every resource has its own base path. Otherwise a resource would hide another.
+func validateBasePaths(resources []*schema.RelyOpenAPIResource) error {
+	names := make(map[string]string, len(resources))
+
+	for _, resource := range resources {
+		basePath := schema.NormalizeBasePath(resource.Definition.Settings)
+
+		name, exists := names[basePath]
+		if exists {
+			return fmt.Errorf(
+				"%w: %q is used by %q and %q",
+				ErrDuplicatedBasePath,
+				basePath+"/",
+				name,
+				resource.Metadata.Name,
+			)
+		}
+
+		names[basePath] = resource.Metadata.Name
+	}
+
+	return nil
 }
 
 // GetOpenAPIResources returns OpenAPI resources.

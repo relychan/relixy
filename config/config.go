@@ -122,7 +122,11 @@ func LoadServerConfig(
 	}
 
 	if serverConfigPath != "" && serverConfigPath != "." {
-		basePath := filepath.Dir(serverConfigPath)
+		// Use the absolute path so that relative and absolute definition paths are comparable.
+		basePath, err := filepath.Abs(filepath.Dir(serverConfigPath))
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to resolve the config directory: %w", err)
+		}
 
 		include, err := resolveDefinitionPaths(basePath, result.Definition.Include)
 		if err != nil {
@@ -153,12 +157,9 @@ func resolveDefinitionPaths(basePath string, paths []string) ([]string, error) {
 
 		switch {
 		case pathOrURI != nil:
-			results = append(results, p)
+			return nil, fmt.Errorf("%w: %s", ErrDefinitionURLUnsupported, p)
 		case filepath.IsAbs(p):
-			_, err := filepath.Rel(basePath, p)
-			if err != nil {
-				return nil, err
-			}
+			results = append(results, filepath.Clean(p))
 		default:
 			results = append(results, filepath.Join(basePath, p))
 		}

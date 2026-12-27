@@ -15,6 +15,8 @@
 package schema
 
 import (
+	"strings"
+
 	"github.com/invopop/jsonschema"
 	"github.com/relychan/openapitools/oaschema"
 	"github.com/relychan/openapitools/openapiclient"
@@ -41,6 +43,21 @@ var _ baseschema.RelyResource = (*RelyOpenAPIResource)(nil)
 // GetMetadata returns the metadata of the current resource.
 func (ror RelyOpenAPIResource) GetMetadata() baseschema.RelyResourceMetadata {
 	return ror.Metadata
+}
+
+// NormalizeBasePath returns the base path with a leading slash and without trailing slashes.
+// The result is empty if the resource is served at the root path.
+func NormalizeBasePath(settings *oaschema.OpenAPIResourceSettings) string {
+	if settings == nil {
+		return ""
+	}
+
+	basePath := strings.TrimRight(settings.BasePath, "/")
+	if basePath == "" || basePath[0] == '/' {
+		return basePath
+	}
+
+	return "/" + basePath
 }
 
 // JSONSchemaExtend modifies the JSON schema afterwards.

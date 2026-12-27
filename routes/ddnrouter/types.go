@@ -12,31 +12,27 @@ type State struct {
 	ProxyClients []*schema.OpenAPIClient
 }
 
-// FindProxyClient find the suitable proxy client from the request path.
+// FindProxyClient finds the proxy client with the longest base path that contains the request path.
 func (s *State) FindProxyClient(requestPath string) *schema.OpenAPIClient {
-	defaultIndex := -1
+	var result *schema.OpenAPIClient
 
-	for i, pc := range s.ProxyClients {
-		settings := pc.Settings()
+	longest := -1
 
-		if settings == nil ||
-			settings.BasePath == "" ||
-			settings.BasePath == "/" {
-			defaultIndex = i
-
+	for _, pc := range s.ProxyClients {
+		basePath := schema.NormalizeBasePath(pc.Settings())
+		if len(basePath) <= longest {
 			continue
 		}
 
-		if strings.HasPrefix(requestPath, settings.BasePath) {
-			return pc
+		// Match whole path segments, so that /api does not match /apikeys.
+		if basePath == "" || requestPath == basePath ||
+			strings.HasPrefix(requestPath, basePath+"/") {
+			result = pc
+			longest = len(basePath)
 		}
 	}
 
-	if defaultIndex > -1 {
-		return s.ProxyClients[defaultIndex]
-	}
-
-	return nil
+	return result
 }
 
 // Close stops internal processes of the state.

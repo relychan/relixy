@@ -12,6 +12,7 @@ import (
 	"github.com/relychan/goutils"
 	"github.com/relychan/openapitools/openapiclient"
 	"github.com/relychan/relixy/config"
+	"github.com/relychan/relixy/schema"
 )
 
 // SetupRouter set up the router and states for rest handlers.
@@ -50,7 +51,12 @@ func SetupRouter(
 		}
 	}
 
-	router := gohttps.NewRouter(conf.Server, ts.Logger)
+	router, err := gohttps.NewRouter(conf.Server, ts.Logger)
+	if err != nil {
+		shutdown()
+
+		return nil, nil, fmt.Errorf("failed to create router: %w", err)
+	}
 
 	for _, resource := range oasResources {
 		proxyClient, err := openapiclient.NewProxyClient(ctx, &resource.Definition)
@@ -64,21 +70,9 @@ func SetupRouter(
 			)
 		}
 
-		var basePath string
-
-		if resource.Definition.Settings != nil && resource.Definition.Settings.BasePath != "" {
-			basePath = resource.Definition.Settings.BasePath
-		}
-
-		if basePath == "" || basePath[len(basePath)-1] != '/' {
-			basePath += "/*"
-		} else {
-			basePath += "*"
-		}
-
 		shutdownFuncs = append(shutdownFuncs, proxyClient.Close)
 		router.Handle(
-			basePath,
+			schema.NormalizeBasePath(resource.Definition.Settings)+"/*",
 			middlewares.Handler(proxyClient),
 		)
 	}
