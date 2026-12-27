@@ -178,3 +178,51 @@ func TestLoadMetadata_duplicatedBasePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadMetadata_includeWithoutMatch(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.yaml"), openAPIDefinition("a", "/a"))
+	writeFile(t, filepath.Join(dir, "auth.txt"), testAuthDefinition)
+
+	for _, include := range []string{"auht.yaml", "auth/*.yaml", "auth.txt"} {
+		t.Run(include, func(t *testing.T) {
+			_, err := loadTestMetadata(t, dir, fmt.Sprintf(
+				"definition:\n  include: [%q, a.yaml]\n", include,
+			))
+			require.ErrorIs(t, err, ErrDefinitionIncludeNotFound)
+			require.ErrorContains(t, err, include)
+		})
+	}
+
+	t.Run("matched files are excluded", func(t *testing.T) {
+		writeFile(t, filepath.Join(dir, "b.yaml"), openAPIDefinition("b", "/b"))
+
+		metadata, err := loadTestMetadata(
+			t,
+			dir,
+			"definition:\n  include: [a.yaml, 'b*.yaml']\n  exclude: [b.yaml]\n",
+		)
+		require.NoError(t, err)
+		require.Equal(t, []string{"a"}, resourceNames(metadata))
+	})
+}
+
+func TestLoadMetadata_authWithoutModes(t *testing.T) {
+	for name, definition := range map[string]string{
+		"empty":   "{modes: []}",
+		"missing": "{settings: {}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "a.yaml"), openAPIDefinition("a", "/a"))
+			writeFile(
+				t,
+				filepath.Join(dir, "auth.yaml"),
+				"version: v1\nkind: RelyAuth\ndefinition: "+definition+"\n",
+			)
+
+			_, err := loadTestMetadata(t, dir, "definition:\n  include: [auth.yaml, a.yaml]\n")
+			require.ErrorIs(t, err, ErrAuthModesRequired)
+		})
+	}
+}
